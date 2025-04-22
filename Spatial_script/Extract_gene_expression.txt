@@ -1,0 +1,295 @@
+import scanpy as sc
+import pandas as pd
+import os
+import itertools
+from itertools import chain
+import warnings
+import numpy as np
+import ast
+import matplotlib.pyplot as plt
+
+warnings.filterwarnings('ignore') 
+# ligand and receptor
+cystic_cood=pd.read_csv('/ourdisk/hpc/zimmlab/hareluyaboy/dont_archive/Kurt_spatial_RNA/new_result_by_new_Atlas/segmentation/all_cystic_coord.csv')
+
+small_size=per=np.percentile(cystic_cood['area'],33.33)
+mid_size=per=np.percentile(cystic_cood['area'],66.66)
+
+small_size_data=cystic_cood[cystic_cood['area']<small_size]
+mid_size_data=cystic_cood[(cystic_cood['area']>=small_size) & (cystic_cood['area']<mid_size)]
+big_size_data=cystic_cood[(cystic_cood['area']>=mid_size)]
+
+
+
+def find_h5ad_files(directory):
+    h5ad_files = []
+    for root, dirs, files in os.walk(directory):
+        for file in files:
+            if file.endswith('.h5ad'):
+                h5ad_files.append(os.path.join(root, file))
+    return h5ad_files
+    
+commot_data_path=find_h5ad_files('/ourdisk/hpc/zimmlab/hareluyaboy/dont_archive/Kurt_spatial_RNA/new_result_by_new_Atlas/unprocessed_raw_data/') 
+
+
+for i in np.unique(cystic_cood['sample_name']).tolist():
+    j=i.split('_')[0]
+    sample_name=i
+    using_paths = [path for path in commot_data_path if j in path]
+    # all_adata=sc.read("/scratch/hareluyaboy/Kurt_spatial_RNA/COMMOT_result/COMMOT_S1C1_cystic_2_processed_deconvoluted.h5ad")
+    all_adata=sc.read(using_paths[0])
+    # small_size_data['selected_inside_barcode']
+    big_using_data=big_size_data[big_size_data['sample_name']==i]
+    big_inside_list = [ast.literal_eval(item) for item in  big_using_data['selected_inside_barcode']]
+    big_outside_list = [ast.literal_eval(item) for item in  big_using_data['intersect_barcode']]
+    big_surround_list = [ast.literal_eval(item) for item in  big_using_data['selected_surround_barcode']]
+
+    small_using_data=small_size_data[small_size_data['sample_name']==i]
+    small_inside_list = [ast.literal_eval(item) for item in  small_using_data['selected_inside_barcode']]
+    small_outside_list = [ast.literal_eval(item) for item in  small_using_data['intersect_barcode']]
+    small_surround_list = [ast.literal_eval(item) for item in  small_using_data['selected_surround_barcode']]
+
+    mid_using_data=mid_size_data[mid_size_data['sample_name']==i]
+    mid_inside_list = [ast.literal_eval(item) for item in  mid_using_data['selected_inside_barcode']]
+    mid_outside_list = [ast.literal_eval(item) for item in  mid_using_data['intersect_barcode']]
+    mid_surround_list = [ast.literal_eval(item) for item in  mid_using_data['selected_surround_barcode']]
+    
+    
+    big_inside_barcode = [elem for sublist in big_inside_list for elem in sublist]
+    big_outside_barcode = [elem for sublist in big_outside_list for elem in sublist]  
+    big_surround_barcode= [elem for sublist in big_surround_list for elem in sublist]
+    big_outside_barcode=list(set(big_outside_barcode)-set(big_inside_barcode))
+    big_orires_inside=big_inside_barcode
+    big_orires_outside=big_outside_barcode
+    big_orires_surround_selected=big_surround_barcode
+
+
+    mid_inside_barcode = [elem for sublist in mid_inside_list for elem in sublist]
+    mid_outside_barcode = [elem for sublist in mid_outside_list for elem in sublist]  
+    mid_surround_barcode= [elem for sublist in mid_surround_list for elem in sublist]
+    mid_outside_barcode=list(set(mid_outside_barcode)-set(mid_inside_barcode))
+    mid_orires_inside=mid_inside_barcode
+    mid_orires_outside=mid_outside_barcode
+    mid_orires_surround_selected=mid_surround_barcode
+
+    small_inside_barcode = [elem for sublist in small_inside_list for elem in sublist]
+    small_outside_barcode = [elem for sublist in small_outside_list for elem in sublist]  
+    small_surround_barcode= [elem for sublist in small_surround_list for elem in sublist]
+    small_outside_barcode=list(set(small_outside_barcode)-set(small_inside_barcode))
+    small_orires_inside=small_inside_barcode
+    small_orires_outside=small_outside_barcode
+    small_orires_surround_selected=small_surround_barcode
+    
+    barcode=all_adata.obs['array_row'].index.tolist()
+    # barcode=[x.split('_')[0] for x in barcode]
+    
+    # barcode==['GTCGTGTCTGGTCATC-1']
+
+    small_indices_inside = []
+    for selected in small_orires_inside:
+        try:
+            index = barcode.index(selected)
+            small_indices_inside.append(index)
+        except  ValueError:
+            next
+            # indices.append(None)
+    # len(indices_inside)
+    small_indices_inside=list(set(small_indices_inside))
+    # len(indices_inside)
+    
+    small_indices_outside = []
+    for selected in small_orires_outside:
+        try:
+            index = barcode.index(selected)
+            small_indices_outside.append(index)
+        except  ValueError:
+            next
+            # indices.append(None)
+    # len(indices_outside)
+    small_indices_outside=list(set(small_indices_outside))
+    # len(indices_outside)
+    
+    
+    small_indices_surround = []
+    for selected in small_orires_surround_selected:
+        try:
+            index = barcode.index(selected)
+            small_indices_surround.append(index)
+        except  ValueError:
+            next
+            # indices.append(None)
+    # len(indices_surround)
+    small_indices_surround=list(set(small_indices_surround))
+    # len(indices_surround)
+
+
+    mid_indices_inside = []
+    for selected in mid_orires_inside:
+        try:
+            index = barcode.index(selected)
+            mid_indices_inside.append(index)
+        except  ValueError:
+            next
+            # indices.append(None)
+    # len(indices_inside)
+    mid_indices_inside=list(set(mid_indices_inside))
+    # len(indices_inside)
+    
+    mid_indices_outside = []
+    for selected in mid_orires_outside:
+        try:
+            index = barcode.index(selected)
+            mid_indices_outside.append(index)
+        except  ValueError:
+            next
+            # indices.append(None)
+    # len(indices_outside)
+    mid_indices_outside=list(set(mid_indices_outside))
+    # len(indices_outside)
+    
+    
+    mid_indices_surround = []
+    for selected in mid_orires_surround_selected:
+        try:
+            index = barcode.index(selected)
+            mid_indices_surround.append(index)
+        except  ValueError:
+            next
+            # indices.append(None)
+    # len(indices_surround)
+    mid_indices_surround=list(set(mid_indices_surround))
+
+
+    big_indices_inside = []
+    for selected in big_orires_inside:
+        try:
+            index = barcode.index(selected)
+            big_indices_inside.append(index)
+        except  ValueError:
+            next
+            # indices.append(None)
+    # len(indices_inside)
+    big_indices_inside=list(set(big_indices_inside))
+    # len(indices_inside)
+    
+    big_indices_outside = []
+    for selected in big_orires_outside:
+        try:
+            index = barcode.index(selected)
+            big_indices_outside.append(index)
+        except  ValueError:
+            next
+            # indices.append(None)
+    # len(indices_outside)
+    big_indices_outside=list(set(big_indices_outside))
+    # len(indices_outside)
+    
+    
+    big_indices_surround = []
+    for selected in big_orires_surround_selected:
+        try:
+            index = barcode.index(selected)
+            big_indices_surround.append(index)
+        except  ValueError:
+            next
+            # indices.append(None)
+    # len(indices_surround)
+    big_indices_surround=list(set(big_indices_surround))
+
+
+    small_indices_surround=list(set(small_indices_surround)-set(mid_indices_inside)-set(big_indices_inside))
+    mid_indices_surround=list(set(mid_indices_surround)-set(small_indices_inside)-set(big_indices_inside))
+    big_indices_surround=list(set(big_indices_surround)-set(mid_indices_inside)-set(small_indices_inside))
+
+
+    # len(small_indices_surround)
+    # len(mid_indices_surround)
+    # len(big_indices_surround)
+    
+    no_overlap_small_indices_surround=list(set(small_indices_surround)-((set(small_indices_surround) & set(mid_indices_surround))|(set(small_indices_surround) & set(big_indices_surround))))
+    no_overlap_mid_indices_surround=list(set(mid_indices_surround)-((set(mid_indices_surround) & set(small_indices_surround))|(set(mid_indices_surround) & set(big_indices_surround))))
+    no_overlap_big_indices_surround=list(set(big_indices_surround)-((set(big_indices_surround) & set(mid_indices_surround))|(set(big_indices_surround) &set(small_indices_surround))))
+
+    # len(no_overlap_big_indices_surround)
+    
+    all_adata.obs['all_cystic_size']="Normal"
+    # all_adata[2].obs.iloc[indices_inside,all_adata[2].obs.columns.get_loc('orires_cystic')]='within_cystic'
+    all_adata.obs.iloc[no_overlap_small_indices_surround,all_adata.obs.columns.get_loc('all_cystic_size')]='small_surround_cystic'
+    all_adata.obs.iloc[small_indices_inside,all_adata.obs.columns.get_loc('all_cystic_size')]='small_within_cystic'
+
+    all_adata.obs.iloc[no_overlap_mid_indices_surround,all_adata.obs.columns.get_loc('all_cystic_size')]='mid_surround_cystic'
+    all_adata.obs.iloc[mid_indices_inside,all_adata.obs.columns.get_loc('all_cystic_size')]='mid_within_cystic'
+
+    all_adata.obs.iloc[no_overlap_big_indices_surround,all_adata.obs.columns.get_loc('all_cystic_size')]='big_surround_cystic'
+    all_adata.obs.iloc[big_indices_inside,all_adata.obs.columns.get_loc('all_cystic_size')]='big_within_cystic'
+
+    # Extract gene matrix
+    normal_adata=all_adata[all_adata.obs.all_cystic_size == "Normal"]
+    # dense_matrix = normal_adata.X.todense()
+    dense_matrix = normal_adata.layers['counts'].todense()
+    normal_matrix = pd.DataFrame(dense_matrix, index=normal_adata.obs_names, columns=normal_adata.var_names)
+    normal_matrix.insert(0,'condition','Normal')
+    
+    
+    small_cystic_adata=all_adata[all_adata.obs.all_cystic_size == "small_within_cystic"]
+    small_dense_matrix = small_cystic_adata.layers['counts'].todense()
+    small_cystic_matrix = pd.DataFrame(small_dense_matrix, index=small_cystic_adata.obs_names, columns=small_cystic_adata.var_names)
+    small_cystic_matrix.insert(0,'condition','small_within_cystic')
+    
+    small_surround_cystic_adata=all_adata[all_adata.obs.all_cystic_size == "small_surround_cystic"]
+    small_surround_dense_matrix = small_surround_cystic_adata.layers['counts'].todense()
+    small_surround_cystic_matrix = pd.DataFrame(small_surround_dense_matrix, index=small_surround_cystic_adata.obs_names, columns=small_surround_cystic_adata.var_names)
+    small_surround_cystic_matrix.insert(0,'condition','small_surround_cystic')
+
+
+    mid_cystic_adata=all_adata[all_adata.obs.all_cystic_size == "mid_within_cystic"]
+    mid_dense_matrix = mid_cystic_adata.layers['counts'].todense()
+    mid_cystic_matrix = pd.DataFrame(mid_dense_matrix, index=mid_cystic_adata.obs_names, columns=mid_cystic_adata.var_names)
+    mid_cystic_matrix.insert(0,'condition','mid_within_cystic')
+    
+    mid_surround_cystic_adata=all_adata[all_adata.obs.all_cystic_size == "mid_surround_cystic"]
+    mid_surround_dense_matrix = mid_surround_cystic_adata.layers['counts'].todense()
+    mid_surround_cystic_matrix = pd.DataFrame(mid_surround_dense_matrix, index=mid_surround_cystic_adata.obs_names, columns=mid_surround_cystic_adata.var_names)
+    mid_surround_cystic_matrix.insert(0,'condition','mid_surround_cystic')
+    
+
+    big_cystic_adata=all_adata[all_adata.obs.all_cystic_size == "big_within_cystic"]
+    big_dense_matrix = big_cystic_adata.layers['counts'].todense()
+    big_cystic_matrix = pd.DataFrame(big_dense_matrix, index=big_cystic_adata.obs_names, columns=big_cystic_adata.var_names)
+    big_cystic_matrix.insert(0,'condition','big_within_cystic')
+    
+    big_surround_cystic_adata=all_adata[all_adata.obs.all_cystic_size == "big_surround_cystic"]
+    big_surround_dense_matrix = big_surround_cystic_adata.layers['counts'].todense()
+    big_surround_cystic_matrix = pd.DataFrame(big_surround_dense_matrix, index=big_surround_cystic_adata.obs_names, columns=big_surround_cystic_adata.var_names)
+    big_surround_cystic_matrix.insert(0,'condition','big_surround_cystic')
+    
+    
+    
+    
+    all_matrix=pd.concat([normal_matrix,small_cystic_matrix,small_surround_cystic_matrix,mid_cystic_matrix,mid_surround_cystic_matrix,big_cystic_matrix,big_surround_cystic_matrix], axis=0)
+    # all_matrix.T
+    # overlap_count=len(overlap_index[group])
+    
+    # group1 =group[0].replace('/', '-')
+    # group2 =group[1].replace('/', '-')
+    # all_matrix.T.to_csv("/scratch/hareluyaboy/Kurt_spatial_RNA/COMMOT_result/segmentation/S2A1_cystic1/gene_expression.csv")
+    # all_matrix.T.to_csv("/scratch/hareluyaboy/Kurt_spatial_RNA/COMMOT_result/segmentation/S1C1_cystic2/gene_expression.csv")
+    all_matrix.T.to_csv("/ourdisk/hpc/zimmlab/hareluyaboy/dont_archive/Kurt_spatial_RNA/new_result_by_new_Atlas/segmentation/diff_size_gene_expression/within_surround_size/"+i+" cystic gene_expression.csv")
+
+    # all_adata.raw.to_all_adata()
+    # all_adata.X
+    
+    plt.gcf().set_size_inches(150, 50)
+    all_adata.obs.iloc[small_indices_inside,all_adata.obs.columns.get_loc('all_cystic_size')]='Normal'
+    all_adata.obs.iloc[mid_indices_inside,all_adata.obs.columns.get_loc('all_cystic_size')]='Normal'
+    all_adata.obs.iloc[big_indices_inside,all_adata.obs.columns.get_loc('all_cystic_size')]='Normal'
+    
+    sc.pl.spatial(all_adata, color=['all_cystic_size'],size=1.5,alpha=0.6,colorbar_loc=None,color_map="jet",na_in_legend=False,show=False)
+    # plt.savefig("/scratch/hareluyaboy/Kurt_spatial_RNA/COMMOT_result/segmentation/S2A1_cystic1/selected_cystic.png",dpi=300)
+    # plt.savefig("/scratch/hareluyaboy/Kurt_spatial_RNA/COMMOT_result/segmentation/S1C1_cystic2/selected_cystic.png",dpi=300)
+    plt.savefig("/ourdisk/hpc/zimmlab/hareluyaboy/dont_archive/Kurt_spatial_RNA/new_result_by_new_Atlas/segmentation/diff_size_gene_expression/within_surround_size/"+i+" new no_overlap_all_cystic_size_cystic.png",dpi=300)
+
+    # sc.tl.rank_genes_groups(all_adata,'all_cystic_size',groups=['big_surround_cystic'],reference='small_surround_cystic',method='wilcoxon')
+    # sc.pl.rank_genes_groups(all_adata, n_genes=25, sharey=False)
+    # # all_adata.uns['rank_genes_groups'].to_csv('/scratch/hareluyaboy/Kurt_spatial_RNA/COMMOT_result/test.csv')
+    # sc.get.rank_genes_groups_df(all_adata,group=['big_surround_cystic']).to_csv('/scratch/hareluyaboy/Kurt_spatial_RNA/COMMOT_result/test.csv')

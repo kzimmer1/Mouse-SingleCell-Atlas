@@ -1,0 +1,106 @@
+import os
+import gc
+import ot
+import pickle
+import anndata
+import scanpy as sc
+import scanpy.external as sce
+import pandas as pd
+import numpy as np
+from scipy import sparse
+from scipy.stats import spearmanr, pearsonr
+from scipy.spatial import distance_matrix
+import matplotlib.pyplot as plt
+import seaborn as sns
+import tacco as tc
+import scipy as sp
+
+
+
+
+
+all_adata = []
+sample_name=[]
+for root, dirs, files in os.walk('/ourdisk/hpc/zimmlab/hareluyaboy/dont_archive/Kurt_spatial_RNA/new_result_by_new_Atlas/raw_data/'):
+    for file in files:
+        if file.endswith('.h5ad'):
+            sample_name.append(file)
+            all_adata.append(sc.read(os.path.join(root, file)))
+
+
+sample_name = [filename.replace('.h5ad', '') for filename in sample_name]
+
+reference=sc.read("/ourdisk/hpc/zimmlab/hareluyaboy/dont_archive/Kurt_Atlas/annotated_Atlas.h5ad")
+
+
+
+
+for i in range(len(all_adata)):
+    
+    tc.tl.annotate(all_adata[i], reference, annotation_key='annotation',result_key='TACCO_annotation',assume_valid_counts=True)
+    tacco_df = all_adata[i].obsm['TACCO_annotation']
+    for col in tacco_df.columns:
+        all_adata[i].obs[col] = tacco_df[col]
+    
+    cell_type=tacco_df.columns
+    all_adata[i].write_h5ad("/ourdisk/hpc/zimmlab/hareluyaboy/dont_archive/Kurt_spatial_RNA/new_result_by_new_Atlas/tcaoo_deconvoluted_by_2.18_Atlas/tacco_deconvoluted "+sample_name[i]+".h5ad")
+sc.pl.spatial(all_adata[i], color=cell_type,size=1.5,show=False,ncols=3)
+    # sc.pl.spatial(all_adata[i], color=cell_type,size=1.5,ncols=3)
+    # sc.pl.spatial(all_adata_778, color=cell_type,size=1.5,ncols=3)
+    plt.savefig("/ourdisk/hpc/zimmlab/hareluyaboy/dont_archive/Kurt_spatial_RNA/new_result_by_new_Atlas/tcaoo_deconvoluted_by_2.18_Atlas/"+sample_name[i]+" TACCO_decovolution.png")
+
+
+
+
+
+############# combine all cell types
+
+sample_name=[]
+for root, dirs, files in os.walk('/ourdisk/hpc/zimmlab/hareluyaboy/dont_archive/Kurt_spatial_RNA/new_result_by_new_Atlas/COMMOT_result/'):
+    for file in files:
+        if file.endswith('.h5ad'):
+            sample_name.append(file)
+            
+sample_name = [filename.replace('.h5ad', '') for filename in sample_name]
+
+import re
+sample_name = [re.sub(r'^COMMOT_tacco_deconvoluted_|_processed$', '', name) for name in sample_name]
+
+
+for sample in sample_name:
+    # sample='775_cystic_ugly'
+    directory='/ourdisk/hpc/zimmlab/hareluyaboy/dont_archive/Kurt_spatial_RNA/new_result_by_new_Atlas/COMMOT_result/'+sample
+
+    ## sum ccc
+    sum_csv_files = [f for f in os.listdir(directory) if f.endswith('.csv') and 'Sum' in f]
+    if 'Weighted Sum result.csv' in sum_csv_files:
+        sum_csv_files.remove('Weighted Sum result.csv')
+    else:
+        next
+
+    ## mean ccc
+    mean_csv_files = [f for f in os.listdir(directory) if f.endswith('.csv') and 'Mean' in f]
+    if 'Weighted Mean result.csv' in mean_csv_files:
+        mean_csv_files.remove('Weighted Mean result.csv')
+    else:
+        next
+    
+
+    weighted_sum=pd.DataFrame()
+    weighted_mean=pd.DataFrame()
+    for file in sum_csv_files:
+        temp_sum=pd.read_csv(directory+'/'+file,index_col=0)
+        weighted_sum=pd.concat([weighted_sum,temp_sum],axis=0)
+    weighted_sum.to_csv(directory+'/'+sample+'_combined_weighted_sum_CCC.csv')
+
+    
+    for file in mean_csv_files:
+        temp_mean=pd.read_csv(directory+'/'+file,index_col=0)
+        weighted_mean=pd.concat([weighted_mean,temp_mean],axis=0)
+    weighted_mean.to_csv(directory+'/'+sample+'_combined_weighted_mean_CCC.csv')   
+
+
+
+
+
+

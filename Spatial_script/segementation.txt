@@ -1,0 +1,204 @@
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib.path import Path
+from scipy.spatial import ConvexHull
+import json
+import os
+from shapely.geometry import Point, Polygon
+import shapely.geometry
+import itertools
+
+def get_subdirectories(directory):
+    
+    items = os.listdir(directory)
+    
+    subdirectories = [item for item in items if os.path.isdir(os.path.join(directory, item))]
+    return subdirectories
+
+directory = '/ourdisk/hpc/zimmlab/hareluyaboy/dont_archive/Kurt_spatial_RNA/new_result_by_new_Atlas/segmentation/'
+
+subdirectories = get_subdirectories(directory)
+
+# use original resolution circle
+
+
+df=pd.DataFrame()
+for i in subdirectories:
+    # i='S1C1_cystic2'
+    print("running find "+i+" in cystic spots")
+    cood=pd.read_csv(directory+i+"/"+i+" coordinates.csv")
+    
+    with open(directory+"/"+i+"/"+"scalefactors_json.json", encoding='utf-8', errors='ignore') as json_data:
+         json_data = json.load(json_data, strict=False)
+    
+    # with open("scratch/hareluyaboy/Kurt_spatial_RNA/segmentation/spatial/scalefactors_json.json", encoding='utf-8', errors='ignore') as json_data:
+    #      json_data = json.load(json_data, strict=False)
+    
+    # json_data.keys()
+    hires_scalef=json_data['tissue_hires_scalef']
+    
+    spot_diameter=json_data['spot_diameter_fullres']
+    
+    total_roi=np.unique(cood['Label'])
+    
+    vertices={}
+    for j in total_roi:
+        # j='Drawing of tissue_hires_image_roi-998'
+        each_roi=cood[cood['Label']==j]
+        
+        points=np.column_stack((each_roi['Y'], each_roi['X']))
+        
+        
+        hull = ConvexHull(points)
+        
+        # get vertices
+        vertices[j] = points[hull.vertices]/hires_scalef
+        
+        
+    
+    tissue_pos=pd.read_csv(directory+i+"/"+"tissue_positions_list.csv",header=None)
+    # tissue_pos=pd.read_csv("/scratch/hareluyaboy/Kurt_spatial_RNA/segmentation/tissue_positions_list.csv",header=None)
+    
+    # circle_center = (tissue_pos[4][0], tissue_pos[5][0])
+    # radius = spot_diameter/2
+        # points_inside = generate_points_inside_polygon(vertices)
+        
+    selected_cystic=[]    
+    selected_barcode=[]
+    selected_inside_barcode=[]
+    sample_name=[]
+    # roi_label=[]
+    selected_area=[]
+    count_barcode=[]
+    for k in total_roi:
+        # k='Drawing of tissue_hires_image_roi-83'
+        # i='Drawing of tissue_hires_image_outlines_roi-133'
+        # cood_df[cood_df['ROI']=='Drawing of tissue_hires_image_outlines_roi-130']
+        # each_roi=cood_df[cood_df['ROI']==i]
+        each_roi=vertices[k]
+        # each_roi=np.column_stack((each_roi['x'], each_roi['y']))
+        num_barcode=[]
+        num_barcode_inside=[]
+        for j in range(len(tissue_pos)):
+            # shapely.geometry.asShape(each_roi)
+            polygon = Polygon(each_roi)
+            area = polygon.area
+            # shapely.geometry.LineString(each_roi)
+            circle_center = (tissue_pos.iloc[j,4], tissue_pos.iloc[j,5])
+            # tissue_pos.iloc[1,4]
+            point=Point(circle_center)
+            radius = spot_diameter/2
+            circle = point.buffer(radius)
+            if circle.within(polygon)==True:
+                num_barcode_inside.append(tissue_pos[0].tolist()[j])
+            if polygon.intersects(circle)==True:  # prepare for outside cystic
+            # if point.intersects(polygon)==True:
+                # print(polygon.intersects(point))
+                # print(j)
+                # selected_barcode.append(tissue_pos[0].tolist()[j]) 
+                num_barcode.append(tissue_pos[0].tolist()[j]) 
+        if len(num_barcode_inside)>=2:
+            selected_cystic.append(k)
+            selected_barcode.append(num_barcode)
+            selected_inside_barcode.append(num_barcode_inside)  
+            sample_name.append(i)
+            selected_area.append(area)
+            count_barcode.append(len(num_barcode_inside))
+            # temp_df=pd.DataFrame({'sample_name':i,'roi_label':k,'area': area, 'inside_barcdoe_index': selected_inside_barcode}) 
+            
+    
+    
+    
+    outside_barcode=list(itertools.chain.from_iterable(selected_barcode))
+    len(outside_barcode)
+    inside_barcode=list(itertools.chain.from_iterable(selected_inside_barcode))
+    len(inside_barcode)
+    
+    outside_barcode=list(set(outside_barcode)-set(inside_barcode))      
+    len(outside_barcode)
+    outside_barcode=pd.DataFrame(np.array(outside_barcode),columns=['outside'])
+    
+    inside_barcode=pd.DataFrame(np.array(inside_barcode),columns=['inside'])
+    
+    
+    # outside_barcode.to_csv(directory+"/"+i+"/"+"orires_outside_selected.csv", index=False)
+    # inside_barcode.to_csv(directory+"/"+i+"/"+"orires_inside_selected.csv", index=False)
+    
+    
+    cystic=pd.DataFrame(np.array(selected_cystic),columns=['selected'])
+
+
+    df1 = pd.DataFrame({'sample_name':sample_name,'roi_label':selected_cystic,'area': selected_area, 'selected_inside_barcode': selected_inside_barcode,
+                        'num_barcode':count_barcode,'intersect_barcode':selected_barcode}) 
+
+    
+    
+    # use original resolution circle find surround spots
+    print("running find "+i+" surround spots")
+    # total_roi=pd.read_csv(directory+"/"+i+"/"+"orires_cystic.csv")
+    total_roi=cystic
+    total_roi=total_roi['selected']
+    vertices={}
+    all_selected_barcode=[]
+    all_selected_roi=[]
+    for j in total_roi:
+        each_roi=cood[cood['Label']==j]
+        
+        points=np.column_stack((each_roi['Y'], each_roi['X']))
+        
+        
+        hull = ConvexHull(points)
+        
+        # get vertices
+        vertices[j] = points[hull.vertices]/hires_scalef
+        all_selected_roi.append(j)
+        
+    # selected_barcode=[]
+    # for j in total_roi:
+        # i='Drawing of tissue_hires_image_outlines_roi-130'
+        # i='Drawing of tissue_hires_image_outlines_roi-99'
+        # cood_df[cood_df['ROI']=='Drawing of tissue_hires_image_outlines_roi-130']
+        # each_roi=cood_df[cood_df['ROI']==i]
+        each_roi=vertices[j]
+        # each_roi=np.column_stack((each_roi['x'], each_roi['y']))
+        selected_barcode=[]
+        # selected_roi=[]
+        for k in range(len(tissue_pos)):
+            # shapely.geometry.asShape(each_roi)
+            polygon = Polygon(each_roi)
+    
+            buffer_width=spot_diameter*2
+            buffered_polygon = polygon.buffer(buffer_width)
+            buffer_area = buffered_polygon.difference(polygon)
+            # shapely.geometry.LineString(each_roi)
+            circle_center = (tissue_pos.iloc[k,4], tissue_pos.iloc[k,5])
+            # tissue_pos.iloc[1,4]
+            point=Point(circle_center)
+            radius = spot_diameter/2
+            circle = point.buffer(radius)
+            # if circle.within(buffer_area)==True:
+            # if buffered_polygon.contains(circle)==True:
+            if buffer_area.intersects(circle)==True:
+            # if polygon.intersects(circle)==True:
+            # if point.intersects(polygon)==True:
+                # print(polygon.intersects(point))
+                # print(j)
+                selected_barcode.append(tissue_pos[0].tolist()[k]) 
+                # selected_roi.append(j)
+        all_selected_barcode.append(selected_barcode)
+                # all_selected_roi=[]
+                # tissue_pos[0].tolist()[1]
+        # poly_df=pd.DataFrame(points, columns=['x', 'y'])
+        # poly_df.insert(0,'ROI',i)
+        # poly_df=pd.concat([each_roi,poly_df],axis=0)
+        # cood_df=pd.concat([cood_df, poly_df], axis=0)
+    df2=pd.DataFrame({'sample_name':i,'roi_label':all_selected_roi,'selected_surround_barcode':all_selected_barcode})  
+    # barcode=np.unique(selected_barcode)
+    # barcode=pd.DataFrame(np.array(selected_barcode),columns=['selected'])
+    # barcode.to_csv(directory+"/"+i+"/"+"orires_surround_selected.csv", index=False)
+    # len(np.unique(selected_barcode))
+    df3=df1.merge(df2,how='left')
+    df=pd.concat([df, df3], axis=0)
+
+df.to_csv('/ourdisk/hpc/zimmlab/hareluyaboy/dont_archive/Kurt_spatial_RNA/new_result_by_new_Atlas/segmentation/all_cystic_coord.csv',index=False)

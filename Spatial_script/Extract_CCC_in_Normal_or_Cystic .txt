@@ -1,0 +1,278 @@
+############## weight CCC 
+import scanpy as sc
+import pandas as pd
+import numpy as np
+import os
+import itertools
+from itertools import chain
+import multiprocessing
+import ast
+from datetime import datetime 
+import matplotlib.pyplot as plt
+
+
+# extract cell communication result (weighted by cell porpotion)
+
+def process_group(group, df_cystic, df_normal,a, b):
+    cystic_ligand_weight = [a[group[0]][i] for i in df_cystic['ligand_cell_index'].tolist()]
+    cystic_receptor_weight = [b[group[1]][i] for i in df_cystic['receptor_cell_index'].tolist()]
+    
+    df_cystic_temp = pd.DataFrame({
+        'ligand_cell_index': df_cystic['ligand_cell_index'],
+        'ligand_cell': group[0],
+        'receptor_cell_index': df_cystic['receptor_cell_index'],
+        'receptor_cell': group[1],
+        'Weighted_CCC': df_cystic['CCC'] * cystic_ligand_weight * cystic_receptor_weight,
+        'CCC': df_cystic['CCC'],
+        'ligand-receptor': df_cystic['ligand-receptor']
+    })
+
+
+    normal_ligand_weight = [a[group[0]][i] for i in df_normal['ligand_cell_index'].tolist()]
+    normal_receptor_weight = [b[group[1]][i] for i in df_normal['receptor_cell_index'].tolist()]
+    
+    df_normal_temp = pd.DataFrame({
+        'ligand_cell_index': df_normal['ligand_cell_index'],
+        'ligand_cell': group[0],
+        'receptor_cell_index': df_normal['receptor_cell_index'],
+        'receptor_cell': group[1],
+        'Weighted_CCC': df_normal['CCC'] * normal_ligand_weight * normal_receptor_weight,
+        'CCC': df_normal['CCC'],
+        'ligand-receptor': df_normal['ligand-receptor']
+    })
+    
+    return df_cystic_temp,df_normal_temp
+
+def result_from_COMMOT(adata_dis500,ligand_cell=[],receptor_cell=[],path='./'):
+    # adata_dis500=all_adata
+    # ligand_cell=["lower limb LOH"]
+    # receptor_cell=["Trem2+ CAM (monocyte-derived)"]
+    a={}
+    for i in ligand_cell:
+        # print("processing "+i+" ....")
+        a[i]=adata_dis500.obs[i].tolist()
+    
+    b={}
+    for i in receptor_cell:
+        b[i]=adata_dis500.obs[i].tolist()
+        
+    # read all interaction score
+    interaction=list(adata_dis500.obsp.keys())
+
+    # filter out and select commot L-R
+    interaction = [value for value in interaction if value.count('-') > 2]
+    
+    # delete "total-"
+    interaction=interaction[:-1]
+        # cc_data={}
+    df=pd.DataFrame()
+    for i in interaction:
+        c = adata_dis500.obsp[i].tocoo() 
+        # print(c)
+        # ligend_cell=c.row
+        # recepter_cell= c.col
+        # CCC= c.data
+        df1 = pd.DataFrame({'ligand_cell_index': c.row, 'receptor_cell_index': c.col, 'CCC': c.data,'ligand-receptor':i})  
+        df=pd.concat([df, df1], axis=0)
+    df.reset_index(drop=True, inplace=True)
+
+    # pd.Series(df.index).describe()
+    # df.to_csv("/scratch/hareluyaboy/visium_GSE235315_unzip/COMMOT_result_no_filter/total_interaction.csv")
+    df_cystic=df[df['ligand_cell_index'].isin(indices_cystic) & df['receptor_cell_index'].isin(indices_cystic)]
+
+    df_normal=df[df['ligand_cell_index'].isin(indices_normal) & df['receptor_cell_index'].isin(indices_normal)]
+
+
+    ######## old process
+    # df_cystic_result=pd.DataFrame()
+    # df_normal_result=pd.DataFrame()
+    # for group in itertools.product(ligand_cell,receptor_cell):
+    #     # print(group)
+    #     cystic_ligand_weight = [a[group[0]][i] for i in df_cystic['ligand_cell_index'].tolist()]
+    #     cystic_receptor_weight = [b[group[1]][i] for i in df_cystic['receptor_cell_index'].tolist()]
+        
+    #     df_cystic_temp=pd.DataFrame({'ligand_cell_index':df_cystic['ligand_cell_index'],'ligand_cell':group[0],'receptor_cell_index':df_cystic['receptor_cell_index'],'receptor_cell':group[1],
+    #                           'Weighted_CCC':df_cystic['CCC']*cystic_ligand_weight*cystic_receptor_weight,'CCC':df_cystic['CCC'],
+    #                                  'ligand-receptor':df_cystic['ligand-receptor']})
+        
+    #     df_cystic_result=pd.concat([df_cystic_result,df_cystic_temp],axis=0)
+        
+
+    ############ multiprocess
+    with multiprocessing.Pool() as pool:
+        results = pool.starmap(process_group, [(group, df_cystic,df_normal, a, b) for group in itertools.product(ligand_cell, receptor_cell)])
+    
+    cystic_results = [result[0] for result in results]           	normal_results = [result[1] for result in results]  
+    
+    df_cystic_result = pd.concat(cystic_results , axis=0)
+
+    df_normal_result = pd.concat(normal_results , axis=0)
+
+        # len(np.unique(df_result['ligend-receptor']))
+    # df_result.to_csv(path+'/'+"total_interaction.csv")    
+    sum_cystic_df=df_cystic_result.groupby(['ligand_cell','receptor_cell','ligand-receptor'])['Weighted_CCC'].sum().reset_index()
+    sum_cystic_df.to_csv(path+'/selected_cystic_CCC/'+'ligand_cell_'+ligand_cell[0]+'_Cystic Weighted Sum result.csv')
+    mean_cystic_df=df_cystic_result.groupby(['ligand_cell','receptor_cell','ligand-receptor'])['Weighted_CCC'].mean().reset_index()
+    mean_cystic_df.to_csv(path+'/selected_cystic_CCC/'+'ligand_cell_'+ligand_cell[0]+'_Cystic Weighted Mean result.csv')
+
+
+    sum_normal_df=df_normal_result.groupby(['ligand_cell','receptor_cell','ligand-receptor'])['Weighted_CCC'].sum().reset_index()
+    sum_normal_df.to_csv(path+'/selected_normal_CCC/'+'ligand_cell_'+ligand_cell[0]+'_Normal Weighted Sum result.csv')
+    mean_normal_df=df_normal_result.groupby(['ligand_cell','receptor_cell','ligand-receptor'])['Weighted_CCC'].mean().reset_index()
+    mean_normal_df.to_csv(path+'/selected_normal_CCC/'+'ligand_cell_'+ligand_cell[0]+'_Normal Weighted Mean result.csv')
+    # mean_df.describe()
+    # sum_df.describe()
+
+
+############################ run function
+
+
+cystic_cood=pd.read_csv('/ourdisk/hpc/zimmlab/hareluyaboy/dont_archive/Kurt_spatial_RNA/new_result_by_new_Atlas/segmentation/all_cystic_coord.csv')
+
+
+def find_h5ad_files(directory):
+    h5ad_files = []
+    for root, dirs, files in os.walk(directory):
+        for file in files:
+            if file.endswith('.h5ad'):
+                h5ad_files.append(os.path.join(root, file))
+    return h5ad_files
+    
+commot_data_path=find_h5ad_files('/ourdisk/hpc/zimmlab/hareluyaboy/dont_archive/Kurt_spatial_RNA/new_result_by_new_Atlas/COMMOT_result/')    
+
+for i in np.unique(cystic_cood['sample_name']).tolist():
+    # i='775_cystic'
+    # i='S1C1_cystic2'
+    # j=i.split('_')[0]
+    print("processing "+i)
+    start_time = datetime.now() 
+    using_paths=[path for path in commot_data_path if i in path]
+    # all_adata=sc.read("/scratch/hareluyaboy/Kurt_spatial_RNA/COMMOT_result/COMMOT_S1C1_cystic_2_processed_deconvoluted.h5ad")
+    all_adata=sc.read(using_paths[0])
+    all_adata.obs.rename(columns={"Mixed S1/S2": "Mixed S1_S2", "Artery/arteriole": "Artery_arteriole"}, inplace=True)
+    # small_size_data['selected_inside_barcode']
+    using_data=cystic_cood[cystic_cood['sample_name']==i]
+    inside_list = [ast.literal_eval(item) for item in  using_data['selected_inside_barcode']]
+    outside_list = [ast.literal_eval(item) for item in  using_data['intersect_barcode']]
+    surround_list = [ast.literal_eval(item) for item in  using_data['selected_surround_barcode']]
+    
+    inside_barcode = [elem for sublist in inside_list for elem in sublist]
+    outside_barcode = [elem for sublist in outside_list for elem in sublist]  
+    surround_barcode= [elem for sublist in surround_list for elem in sublist]
+    
+    # outside_barcode=list(set(outside_barcode))
+    # surround_barcode=list(set(surround_barcode))
+    # # len(outside_barcode)
+    # inside_barcode=list(set(inside_barcode))
+    # len(inside_barcode)
+    cystic_barcode=list(set(outside_barcode)|set(inside_barcode)|set(surround_barcode))
+
+    
+    barcode=all_adata.obs['array_row'].index.tolist()
+    barcode=[x.split('_')[0] for x in barcode]
+    
+    # barcode==['GTCGTGTCTGGTCATC-1']
+    
+    # orires_inside=inside_barcode
+    # orires_outside=outside_barcode
+    # orires_surround_selected=surround_barcode
+
+    
+    # orires_surround_selected=list(set(orires_surround_selected)-set(orires))
+    
+    indices_cystic = []
+
+    for selected in cystic_barcode:
+        try:
+            index = barcode.index(selected)
+            indices_cystic.append(index)
+            
+        except  ValueError:
+            next
+            # indices.append(None)
+    len(cystic_barcode)
+    cystic_barcode=list(set(cystic_barcode))
+    len(cystic_barcode)
+
+    indices_normal=[x for x, value in enumerate(barcode) if value not in cystic_barcode]
+
+    len(indices_normal)
+    len(indices_cystic)
+    len(barcode)
+
+    
+    
+    # indices_outside = []
+    # for selected in orires_outside:
+    #     try:
+    #         index = barcode.index(selected)
+    #         indices_outside.append(index)
+    #     except  ValueError:
+    #         next
+    #         # indices.append(None)
+    # len(indices_outside)
+    # indices_outside=list(set(indices_outside))
+    # len(indices_outside)
+    
+    
+    # indices_surround = []
+    # for selected in orires_surround_selected:
+    #     try:
+    #         index = barcode.index(selected)
+    #         indices_surround.append(index)
+    #     except  ValueError:
+    #         next
+    #         # indices.append(None)
+    # len(indices_surround)
+    # indices_surround=list(set(indices_surround))
+    # len(indices_surround)
+    
+    # all_adata[2].obs['orires_cystic']=all_adata[2].obs.iloc[indices_inside,0]
+    all_adata.obs['selected_area']="Normal"
+    # all_adata[2].obs.iloc[indices_inside,all_adata[2].obs.columns.get_loc('orires_cystic')]='within_cystic'
+    all_adata.obs.iloc[indices_cystic,all_adata.obs.columns.get_loc('selected_area')]='cystic_area'
+    # all_adata[2].obs.iloc[indices_outside,all_adata[2].obs.columns.get_loc('orires_cystic')]='edge_cystic'
+    # all_adata.obs.iloc[indices_inside,all_adata.obs.columns.get_loc('small')]='within_cystic'
+    
+    sc.pl.spatial(all_adata, color=['selected_area'],size=1.5,alpha=0.3,colorbar_loc=None,color_map="jet",na_in_legend=False,show=False)
+    # plt.savefig("/scratch/hareluyaboy/Kurt_spatial_RNA/COMMOT_result/segmentation/S2A1_cystic1/selected_cystic.png",dpi=300)
+    # plt.savefig("/scratch/hareluyaboy/Kurt_spatial_RNA/COMMOT_result/segmentation/S1C1_cystic2/selected_cystic.png",dpi=300)
+    plt.savefig("/ourdisk/hpc/zimmlab/hareluyaboy/dont_archive/Kurt_spatial_RNA/new_result_by_new_Atlas/segmentation/"+i+"/selected_cystic.png",dpi=300)
+
+
+    
+
+
+            
+    path='/ourdisk/hpc/zimmlab/hareluyaboy/dont_archive/Kurt_spatial_RNA/new_result_by_new_Atlas/segmentation/'+i
+        
+    adata_dis500=all_adata
+
+
+
+    input_ligand_cell = ['Podocytes', 'Neutrophils', 'B cells', 'S2 proximal tubule', 'Glomerular capillary', 'Thin descending limb LOH', 'Mixed S1_S2', 
+                 'Th1 Effector CD4+ T cells', 'Distal convoluted tubule', 'CCR2+ KRM', 'CD8+ T cells', 'Tgfbr1+ KRM', 'Trem2+ CAM (embronically-derived)', 
+                 'NK cells', 'lower limb LOH', 'CD63+ KRM', 'Tregs', 'NKT cells', 'S1 proximal tubule', 'Immature T cells', 'Pro-inflammatory KRM', 
+                 'Thick ascending limb LOH', 'Ly6clo monocytes', 'S3 proximal tubule', 'GZMA+ NK cells', 'Th17 CD4+ T cells', 'Principle cells', 
+                 'Nephron conneting tubule 2', 'EMT fibroblasts', 'IFN-responsive T cells', 'Trem2+ CAM (monocyte-derived)', 'cDC2', 'Early stage EMT fibroblasts', 
+                 'Peritubular capillary', 'Naive T cells', 'Artery_arteriole', 'Intercalated cells', 'ILC2s', 'Nephron conneting tubule', 'Pericytes', 
+                 'GZMA+ CD8+ T cells', 'Collagen producing fibroblasts', 'Ascending vasa recta', 'Ly6chi monocytes', 'Fibroblast 1', 'EndoMT fibroblast', 'Cxcl12+ fibroblasts', 'cDC1']
+    
+    len(input_ligand_cell)
+    
+    for j in input_ligand_cell:
+        print(j)
+        if __name__ == "__main__":
+            adata_dis500 = adata_dis500  
+            ligand_cell = [j]  
+            receptor_cell=['Podocytes', 'Neutrophils', 'B cells', 'S2 proximal tubule', 'Glomerular capillary', 'Thin descending limb LOH', 'Mixed S1_S2', 
+                 'Th1 Effector CD4+ T cells', 'Distal convoluted tubule', 'CCR2+ KRM', 'CD8+ T cells', 'Tgfbr1+ KRM', 'Trem2+ CAM (embronically-derived)', 
+                 'NK cells', 'lower limb LOH', 'CD63+ KRM', 'Tregs', 'NKT cells', 'S1 proximal tubule', 'Immature T cells', 'Pro-inflammatory KRM', 
+                 'Thick ascending limb LOH', 'Ly6clo monocytes', 'S3 proximal tubule', 'GZMA+ NK cells', 'Th17 CD4+ T cells', 'Principle cells', 
+                 'Nephron conneting tubule 2', 'EMT fibroblasts', 'IFN-responsive T cells', 'Trem2+ CAM (monocyte-derived)', 'cDC2', 'Early stage EMT fibroblasts', 
+                 'Peritubular capillary', 'Naive T cells', 'Artery_arteriole', 'Intercalated cells', 'ILC2s', 'Nephron conneting tubule', 'Pericytes', 
+                 'GZMA+ CD8+ T cells', 'Collagen producing fibroblasts', 'Ascending vasa recta', 'Ly6chi monocytes', 'Fibroblast 1', 'EndoMT fibroblast', 'Cxcl12+ fibroblasts', 'cDC1']  
+            result_from_COMMOT(adata_dis500, ligand_cell, receptor_cell, path=path)
+    
+    time_elapsed = datetime.now() - start_time 
+    print('Time elapsed (hh:mm:ss.ms) {}'.format(time_elapsed)) 

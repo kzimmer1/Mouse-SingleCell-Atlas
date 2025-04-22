@@ -1,0 +1,159 @@
+import os
+import gc
+import ot
+import pickle
+import anndata
+import scanpy as sc
+import scanpy.external as sce
+import pandas as pd
+import numpy as np
+from scipy import sparse
+from scipy.stats import spearmanr, pearsonr
+from scipy.spatial import distance_matrix
+import matplotlib.pyplot as plt
+import seaborn as sns
+# import tacco as tc
+# import spatialdm as sdm
+import math
+import scipy as sp
+import commot as ct
+import pandas as pd
+import itertools
+from itertools import chain
+import multiprocessing
+from datetime import datetime
+
+
+
+
+# COMMOT
+all_adata = []
+sample_name=[]
+for root, dirs, files in os.walk('/ourdisk/hpc/zimmlab/hareluyaboy/dont_archive/Kurt_spatial_RNA/new_result_by_new_Atlas/tacco_deconvoluted'):
+    for file in files:
+        if file.endswith('.h5ad'):
+            sample_name.append(file)
+            temp=sc.read(os.path.join(root, file))
+            temp.obs.rename(columns={"Pdocytes": "Podocytes", "Cystic epithelium": "lower limb LOH"}, inplace=True)
+            temp.write(root+"/"+file)
+            all_adata.append(temp)
+
+
+sample_name = [filename.replace('.h5ad', '') for filename in sample_name]
+
+df_cellchat = ct.pp.ligand_receptor_database(species='mouse', signaling_type='Secreted Signaling', database='CellChat')
+for i in range(len(all_adata)):
+    adata_dis500=all_adata[i].copy()
+    
+    df_cellchat_filtered = ct.pp.filter_lr_database(df_cellchat, adata_dis500, min_cell_pct=0.05)
+    
+    ct.tl.spatial_communication(adata_dis500, database_name='cellchat', df_ligrec=df_cellchat_filtered, dis_thr=500, heteromeric=True, pathway_sum=True)
+    adata_dis500.write("/ourdisk/hpc/zimmlab/hareluyaboy/dont_archive/Kurt_spatial_RNA/new_result_by_new_Atlas/COMMOT_result/COMMOT_"+sample_name[i]+".h5ad")
+
+
+
+
+
+# Get Weighted CCC score
+
+
+
+
+
+def process_group(group, df, a, b):
+    ligand_weight = [a[group[0]][i] for i in df['ligand_cell_index'].tolist()]
+    receptor_weight = [b[group[1]][i] for i in df['receptor_cell_index'].tolist()]
+    
+    df_temp = pd.DataFrame({
+        'ligand_cell_index': df['ligand_cell_index'],
+        'ligand_cell': group[0],
+        'receptor_cell_index': df['receptor_cell_index'],
+        'receptor_cell': group[1],
+        'Weighted_CCC': df['CCC'] * ligand_weight * receptor_weight,
+        'CCC': df['CCC'],
+        'ligand-receptor': df['ligand-receptor']
+    })
+    
+    return df_temp
+
+
+
+
+
+
+
+
+def result_from_COMMOT(adata_dis500, ligand_cell=[], receptor_cell=[], path='./'):
+    a = {}
+    for i in ligand_cell:
+        a[i] = adata_dis500.obs[i].tolist()
+    
+    b = {}
+    for i in receptor_cell:
+        b[i] = adata_dis500.obs[i].tolist()
+        
+    interaction = list(adata_dis500.obsp.keys())
+    interaction = [value for value in interaction if value.count('-') > 2]
+    interaction = interaction[:-1]
+    
+    df = pd.DataFrame()
+    for i in interaction:
+        c = adata_dis500.obsp[i].tocoo()
+        df1 = pd.DataFrame({'ligand_cell_index': c.row, 'receptor_cell_index': c.col, 'CCC': c.data, 'ligand-receptor': i})
+        df = pd.concat([df, df1], axis=0)
+    df.reset_index(drop=True, inplace=True)
+
+    
+    with multiprocessing.Pool() as pool:
+        results = pool.starmap(process_group, [(group, df, a, b) for group in itertools.product(ligand_cell, receptor_cell)])
+    
+    
+    df_result = pd.concat(results, axis=0)
+    
+    
+    sum_df = df_result.groupby(['ligand_cell', 'receptor_cell', 'ligand-receptor'])['Weighted_CCC'].sum().reset_index()
+    sum_df.to_csv(path+'/'+'ligand_cell_'+ligand_cell[0]+'_Weighted Sum result.csv')
+    
+    mean_df = df_result.groupby(['ligand_cell', 'receptor_cell', 'ligand-receptor'])['Weighted_CCC'].mean().reset_index()
+    mean_df.to_csv(path+'/'+'ligand_cell_'+ligand_cell[0]+'_Weighted Mean result.csv')
+
+
+
+
+from datetime import datetime 
+
+for i in range(len(all_adata)):    
+        
+    	path='/ourdisk/hpc/zimmlab/hareluyaboy/dont_archive/Kurt_spatial_RNA/new_result_by_new_Atlas/COMMOT_result/'+sample_name[i]
+        
+    adata_dis500=all_adata[i]
+
+    print("processing "+sample_name[i])
+
+
+    input_ligand_cell = ['Podocytes', 'Neutrophils', 'B cells', 'S2 proximal tubule', 'Glomerular capillary', 'Thin descending limb LOH', 'Mixed S1/S2', 
+                 'Th1 Effector CD4+ T cells', 'Distal convoluted tubule', 'CCR2+ KRM', 'CD8+ T cells', 'Tgfbr1+ KRM', 'Trem2+ CAM (embronically-derived)', 
+                 'NK cells', 'lower limb LOH', 'CD63+ KRM', 'Tregs', 'NKT cells', 'S1 proximal tubule', 'Immature T cells', 'Pro-inflammatory KRM', 
+                 'Thick ascending limb LOH', 'Ly6clo monocytes', 'S3 proximal tubule', 'GZMA+ NK cells', 'Th17 CD4+ T cells', 'Principle cells', 
+                 'Nephron conneting tubule 2', 'EMT fibroblasts', 'IFN-responsive T cells', 'Trem2+ CAM (monocyte-derived)', 'cDC2', 'Early stage EMT fibroblasts', 
+                 'Peritubular capillary', 'Naive T cells', 'Artery/arteriole', 'Intercalated cells', 'ILC2s', 'Nephron conneting tubule', 'Pericytes', 
+                 'GZMA+ CD8+ T cells', 'Collagen producing fibroblasts', 'Ascending vasa recta', 'Ly6chi monocytes', 'Fibroblast 1', 'EndoMT fibroblast', 'Cxcl12+ fibroblasts', 'cDC1']
+    
+    
+    start_time = datetime.now() 
+    for i in input_ligand_cell:
+        print(i)
+        if __name__ == "__main__":
+            adata_dis500 = adata_dis500  
+            ligand_cell = [i]  
+            receptor_cell=['Podocytes', 'Neutrophils', 'B cells', 'S2 proximal tubule', 'Glomerular capillary', 'Thin descending limb LOH', 'Mixed S1/S2', 
+                 'Th1 Effector CD4+ T cells', 'Distal convoluted tubule', 'CCR2+ KRM', 'CD8+ T cells', 'Tgfbr1+ KRM', 'Trem2+ CAM (embronically-derived)', 
+                 'NK cells', 'lower limb LOH', 'CD63+ KRM', 'Tregs', 'NKT cells', 'S1 proximal tubule', 'Immature T cells', 'Pro-inflammatory KRM', 
+                 'Thick ascending limb LOH', 'Ly6clo monocytes', 'S3 proximal tubule', 'GZMA+ NK cells', 'Th17 CD4+ T cells', 'Principle cells', 
+                 'Nephron conneting tubule 2', 'EMT fibroblasts', 'IFN-responsive T cells', 'Trem2+ CAM (monocyte-derived)', 'cDC2', 'Early stage EMT fibroblasts', 
+                 'Peritubular capillary', 'Naive T cells', 'Artery/arteriole', 'Intercalated cells', 'ILC2s', 'Nephron conneting tubule', 'Pericytes', 
+                 'GZMA+ CD8+ T cells', 'Collagen producing fibroblasts', 'Ascending vasa recta', 'Ly6chi monocytes', 'Fibroblast 1', 'EndoMT fibroblast', 'Cxcl12+ fibroblasts', 'cDC1']  
+            result_from_COMMOT(adata_dis500, ligand_cell, receptor_cell, path=path)
+    
+    time_elapsed = datetime.now() - start_time 
+    print('Time elapsed (hh:mm:ss.ms) {}'.format(time_elapsed))
