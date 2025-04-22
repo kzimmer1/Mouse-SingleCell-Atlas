@@ -1,0 +1,43 @@
+# SCT + RPCA
+sce=readRDS("/scratch/hareluyaboy/Kurt_Atlas/unprocessed_with_QC_keep_singlet_data.rds")
+sce <- SCTransform(sce,verbose = F,variable.features.n = 3000)
+sce <- RunPCA(sce, npcs = 30, verbose = F)
+sce <- IntegrateLayers(
+  object = sce,
+  method = RPCAIntegration,
+  normalization.method = "SCT",
+  new.reduction="integrated.rpca",
+  verbose = F
+)
+
+
+sce <- FindNeighbors(sce, dims = 1:30, reduction = "integrated.rpca")
+sce <- FindClusters(sce, resolution = c(0.1, 0.3, 0.5, 0.8, 1, 1.2, 1.5, 1.8, 2), algorithm = 1)
+sce <- RunUMAP(sce, reduction = "integrated.rpca", dims = 1:30, reduction.name = "umap.rpca")
+
+png("/scratch/hareluyaboy/Kurt_Atlas/singlet_newflow_RPCA.png",res=300,width = 2200,height = 2100)
+p=DimPlot(sce, reduction = "umap.rpca")
+print(p)
+dev.off()
+
+pdf("/scratch/hareluyaboy/Kurt_Atlas/singlet_newflow_RPCA.pdf")
+p=DimPlot(sce, reduction = "umap.rpca")
+print(p)
+dev.off()
+
+saveRDS(sce,"/scratch/hareluyaboy/Kurt_Atlas/singlet_SCT_RPCA_data.rds")
+
+
+pdf(file=paste0("/scratch/hareluyaboy/Kurt_Atlas/singlet_newflow_RPCA/singlet_SCT_RPCA_data.res0.1.pdf"))
+# options(repr.plot.width=20, repr.plot.height=20)
+DimPlot(object = sce, group.by = 'SCT_snn_res.0.1',label=TRUE)
+# DimPlot(object = sce, group.by = 'integrated_snn_res.0.1')
+dev.off()
+
+pdf(file=paste0("/scratch/hareluyaboy/Kurt_Atlas/singlet_newflow_RPCA/singlet_SCT_RPCA_data.Group.pdf"))
+DimPlot(object = sce, group.by = 'Group',label=TRUE)
+dev.off()
+
+pdf(file=paste0("/scratch/hareluyaboy/Kurt_Atlas/singlet_newflow_RPCA/singlet_SCT_RPCA_data.Experiment.pdf"))
+DimPlot(object = sce, group.by = 'Experiment',label=TRUE)
+dev.off()

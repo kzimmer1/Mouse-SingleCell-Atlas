@@ -1,0 +1,58 @@
+## vasculature by sample
+sce=readRDS("/scratch/hareluyaboy/Kurt_Atlas/singlet_newflow_RPCA/reclustered_none_immune_using.previous.rpca.harmony.rds")
+
+
+Idents(sce)="SCT_snn_res.0.1"
+
+
+vasculature=subset(sce, idents = c("3"))
+
+
+
+# integrate by rpca
+ifnb.list <- SplitObject(vasculature, split.by = "Sample")
+
+
+integ_features=rownames(ifnb.list[[1]])
+filter_genes <- function(seurat_obj) {
+  seurat_obj <- subset(seurat_obj, features = integ_features)
+  return(seurat_obj)
+}
+
+ifnb.list<- lapply(ifnb.list, filter_genes)
+
+jointed_ifnb=lapply(ifnb.list,FUN=function(x){
+    # a=DefaultAssay(x) <- "RNA"
+    a <- JoinLayers(x,assay="RNA") 
+    })
+
+# jointed_ifnb[[1]]@assays$RNA$count
+
+new_sce <- lapply(jointed_ifnb, FUN = function(x) {
+    a <- CreateSeuratObject(counts = LayerData(x, assay = "RNA", layer = "counts")) 
+    a=AddMetaData(a,metadata = x@meta.data)
+    # x <- NormalizeData(x)
+    # x <- FindVariableFeatures(x, selection.method = "vst", nfeatures = 3000)
+})
+
+
+new_sce <- merge(new_sce[[1]], new_sce[-1], add.cell.ids=names(new_sce), project='tubelet_cell')
+
+
+new_sce <- SCTransform(new_sce,verbose = T,variable.features.n = 3000)
+new_sce <- RunPCA(new_sce, npcs = 30, verbose = T)
+
+new_sce <- IntegrateLayers(
+  object = new_sce,
+  method = RPCAIntegration,
+  normalization.method = "SCT",
+  k.weight = 50,
+  new.reduction="RPCA",
+  verbose = T
+)
+
+new_sce <- FindNeighbors(new_sce, dims = 1:30, reduction = "RPCA")
+new_sce <- FindClusters(new_sce, resolution = c(0.1, 0.3, 0.5, 0.8, 1, 1.2, 1.5, 1.8, 2), algorithm = 1)
+new_sce <- RunUMAP(new_sce, reduction = "RPCA", dims = 1:30, reduction.name = "umap.RPCA")
+
+saveRDS(new_sce,"/scratch/hareluyaboy/Kurt_Atlas/singlet_newflow_RPCA/Vasculature_subcluster/integrated.by.sample/integrated.by.sample.rds")

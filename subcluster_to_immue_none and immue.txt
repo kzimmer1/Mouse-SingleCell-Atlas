@@ -1,0 +1,15 @@
+sce=readRDS("/scratch/hareluyaboy/Kurt_Atlas/singlet_newflow_RPCA/singlet_SCT_RPCA_data.rds")
+
+# RPCA
+sce=SetIdent(sce,value=sce@meta.data$`SCT_snn_res.0.1`)
+unique(Idents(sce))
+sub_sce1=subset(sce,ident=c("6","7","9","14"))
+sub_none_immue1=subset(sce,ident=setdiff(unique(Idents(sce)),c("6","7","9","14")))
+
+# options(repr.plot.width=25, repr.plot.height =7)
+# DimPlot(sce, group.by="orig.ident")
+DimPlot(sub_sce1)
+DimPlot(sub_none_immue1)
+
+saveRDS(sub_sce1,"/scratch/hareluyaboy/Kurt_Atlas/singlet_newflow_RPCA/RPCA_immue_data.rds")
+saveRDS(sub_none_immue1,"/scratch/hareluyaboy/Kurt_Atlas/singlet_newflow_RPCA/RPCA_none_immue_data.rds")
