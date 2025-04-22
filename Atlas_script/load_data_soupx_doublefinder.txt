@@ -1,0 +1,110 @@
+library(Seurat)
+library(SeuratObject)
+packageVersion("Seurat")
+library(DoubletFinder)
+library(SoupX)
+library(stringr)
+library(harmony)
+library(Matrix)
+library(sceasy)
+library(SeuratDisk)
+library(readxl)
+library(clustree)
+
+
+
+meta_data=read_xlsx("/scratch/hareluyaboy/Kurt_Atlas/raw_data/Sample_and_metadata_information.xlsx")
+head(meta_data)
+
+
+# load data and metadata, use soupx and Doubletfinder
+all_data=list()
+for (i in 1:length(meta_data$`Days harvested`)){
+    # i=30
+    path=meta_data$`Location_Path to Cellranger outputs`[i]
+    if (meta_data$Experiment[i]=="Pax8 Teto Cre Pkd1flox"){
+        
+
+        sc = load10X(paste0(path,meta_data$`Sample name in location`[i],"/outs"))
+        # Estimate rho
+        sc = autoEstCont(sc)
+        # Clean the data
+        out = adjustCounts(sc,roundToInt=TRUE)        
+        obj <- CreateSeuratObject(counts = out,
+                                project = meta_data$`Sample name in location`[i])
+    
+        meta=meta_data[i,-c(2)]
+        meta=data.frame(meta[rep(1:nrow(meta), each=length(colnames(obj))), ])
+        rownames(meta)=colnames(obj)
+        obj=AddMetaData(obj,metadata = meta)
+        
+        saveRDS(obj,paste0("/scratch/hareluyaboy/Kurt_Atlas/Removed_ambient/",meta_data$`Sample name in location`[i],"_remove_ambient.rds"))
+        
+        
+        obj <- SCTransform(obj,verbose = F,variable.features.n = 3000)
+        obj <- RunPCA(obj,npcs=30,verbose=F)
+        obj <- RunUMAP(obj, dims = 1:30)
+        obj <- FindNeighbors(object = obj, dims = 1:30)              
+        obj <- FindClusters(object = obj, resolution = 0.1)
+
+        sweep.res.list_kidney <- paramSweep_v3(obj, PCs = 1:30, sct = TRUE)
+        sweep.stats_kidney <- summarizeSweep(sweep.res.list_kidney, GT = FALSE)
+        bcmvn_kidney <- find.pK(sweep.stats_kidney)
+
+        ## Homotypic Doublet Proportion Estimate -------------------------------------------------------------------------------------
+        annotations <- obj@meta.data$seurat_clusters # use the clusters as the user-defined cell types
+        homotypic.prop <- modelHomotypic(annotations) # get proportions of homotypic doublets
+        nExp_poi <- round(0.075*nrow(obj@meta.data))  ## Assuming 7.5% doublet formation rate - tailor for your dataset
+        nExp_poi.adj <- round(nExp_poi*(1-homotypic.prop))
+
+        ## Run DoubletFinder with varying classification stringencies ----------------------------------------------------------------
+        obj <- doubletFinder_v3(obj, PCs = 1:30, pN = 0.25, pK = 0.09, nExp = nExp_poi, reuse.pANN = FALSE, sct = FALSE)
+        obj<- doubletFinder_v3(obj, PCs = 1:30, pN = 0.25, pK = 0.09, nExp = nExp_poi.adj, reuse.pANN = names(obj@meta.data)[length(names(obj@meta.data))], sct = FALSE)
+
+        saveRDS(obj,paste0("/scratch/hareluyaboy/Kurt_Atlas/Removed_ambient_doublet/",meta_data$`Sample name in location`[i],"_remove_ambient_doublet.rds"))
+        
+        all_data[i]=obj
+    } else{
+        counts=Read10X(paste0(path,meta_data$`Sample name in location`[i],"/filtered_feature_bc_matrix"))
+        
+        obj <- CreateSeuratObject(counts = counts,
+                                project = meta_data$`Sample name in location`[i])
+    
+        meta=meta_data[i,-c(2)]
+        meta=data.frame(meta[rep(1:nrow(meta), each=length(colnames(obj))), ])
+        rownames(meta)=colnames(obj)
+        obj=AddMetaData(obj,metadata = meta)
+                
+        saveRDS(obj,paste0("/scratch/hareluyaboy/Kurt_Atlas/Removed_ambient/",meta_data$`Sample name in location`[i],"_keep_ambient.rds"))
+        
+        obj <- SCTransform(obj,verbose = F,variable.features.n = 3000)
+        obj <- RunPCA(obj,npcs=30,verbose=F)
+        obj <- RunUMAP(obj, dims = 1:30)
+        obj <- FindNeighbors(object = obj, dims = 1:30)              
+        obj <- FindClusters(object = obj, resolution = 0.1)
+
+        sweep.res.list_kidney <- paramSweep_v3(obj, PCs = 1:30, sct = TRUE)
+        sweep.stats_kidney <- summarizeSweep(sweep.res.list_kidney, GT = FALSE)
+        bcmvn_kidney <- find.pK(sweep.stats_kidney)
+
+        ## Homotypic Doublet Proportion Estimate -------------------------------------------------------------------------------------
+        annotations <- obj@meta.data$seurat_clusters # use the clusters as the user-defined cell types
+        homotypic.prop <- modelHomotypic(annotations) # get proportions of homotypic doublets
+        nExp_poi <- round(0.075*nrow(obj@meta.data))  ## Assuming 7.5% doublet formation rate - tailor for your dataset
+        nExp_poi.adj <- round(nExp_poi*(1-homotypic.prop))
+
+        ## Run DoubletFinder with varying classification stringencies ----------------------------------------------------------------
+        obj <- doubletFinder_v3(obj, PCs = 1:30, pN = 0.25, pK = 0.09, nExp = nExp_poi, reuse.pANN = FALSE, sct = FALSE)
+        obj<- doubletFinder_v3(obj, PCs = 1:30, pN = 0.25, pK = 0.09, nExp = nExp_poi.adj, reuse.pANN = names(obj@meta.data)[length(names(obj@meta.data))], sct = FALSE)
+
+
+        saveRDS(obj,paste0("/scratch/hareluyaboy/Kurt_Atlas/Removed_ambient_doublet/",meta_data$`Sample name in location`[i],"_remove_doublet_only.rds"))
+        all_data[i]=obj
+        
+    }
+    
+}
+
+names(all_data) <- meta_data$`Sample name in location`
+sce <- merge(all_data[[1]], all_data[-1], add.cell.ids=names(all_data))
+saveRDS(sce,"/scratch/hareluyaboy/Kurt_Atlas/unprocessed_remove_ambient_doublet_data.rds")

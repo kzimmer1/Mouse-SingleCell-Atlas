@@ -1,0 +1,63 @@
+# load annotated data
+Tubular=readRDS("/scratch/hareluyaboy/Kurt_Atlas/singlet_newflow_RPCA/final/annotated_final_tubular_epithelium_data.rds")
+Vascularure=readRDS("/scratch/hareluyaboy/Kurt_Atlas/singlet_newflow_RPCA/final/annotated_final_vasculature_clusters.rds")
+Fibroblasts=readRDS("/scratch/hareluyaboy/Kurt_Atlas/singlet_newflow_RPCA/final/annotated_final_fibroblasts_clusters.rds")
+myeloid=readRDS("/scratch/hareluyaboy/Kurt_Atlas/singlet_newflow_RPCA/final/annotated_final_myeloid_cell_clusters.rds")
+lymphoid=readRDS("/scratch/hareluyaboy/Kurt_Atlas/singlet_newflow_RPCA/final/annotated_final_lymphoid_cell_clusters.rds")
+
+# check annotated cell types
+unique(Vascularure$annotation)
+unique(Tubular$annotation)
+
+
+# check barcode make sure they are same pattern
+colnames(new_sce)[1:5]
+colnames(Vascularure)[1:5]
+colnames(Tubular)[1:5]
+colnames(Fibroblasts)[1:5]
+colnames(myeloid)[1:5]
+colnames(lymphoid)[1:5]
+
+
+# if not you need to modify barcode to make them have same pattern, here you need to change the code base on your barcode pattern
+colnames(Vascularure)=paste0((Vascularure$orig.ident),"_",str_sub(colnames(Vascularure), -18))
+colnames(Tubular)=paste0((Tubular$orig.ident),"_",str_sub(colnames(Tubular), -18))
+colnames(Fibroblasts)=paste0((Fibroblasts$orig.ident),"_",str_sub(colnames(Fibroblasts), -18))
+colnames(myeloid)=paste0((myeloid$orig.ident),"_",str_sub(colnames(myeloid), -18))
+colnames(lymphoid)=paste0((lymphoid$orig.ident),"_",str_sub(colnames(lymphoid), -18))
+
+
+# map to Atlas
+
+# create annotation using un-annotated cluster
+new_sce$annotation=as.character(new_sce$`SCT_snn_res.0.1`)
+
+# map to Atlas
+new_sce$annotation[match(colnames(Vascularure),colnames(new_sce))]=Vascularure$annotation
+new_sce$annotation[match(colnames(Tubular),colnames(new_sce))]=Tubular$annotation
+new_sce$annotation[match(colnames(Fibroblasts),colnames(new_sce))]=Fibroblasts$annotation
+new_sce$annotation[match(colnames(myeloid),colnames(new_sce))]=myeloid$annotation
+new_sce$annotation[match(colnames(lymphoid),colnames(new_sce))]=lymphoid$annotation
+
+new_sce <- SetIdent(new_sce, value = "annotation")
+
+
+
+new_sce=RenameIdents(new_sce, `8`="Podocytes",`15`= "Podocytes",`14`="Neutrophils",`9`="B cells")
+
+filter_new_sce=subset(new_sce,idents=c("0","1","2","3","4","6","7","11"),invert=TRUE)
+filter_new_sce <- SetIdent(filter_new_sce, value = filter_new_sce@meta.data$annotation)
+filter_new_sce=RenameIdents(filter_new_sce, `8`="Podocytes",`15`= "Podocytes",`14`="Neutrophils",`9`="B cells")
+
+filter_new_sce$annotation=filter_new_sce@active.ident
+
+unique(filter_new_sce$annotation)
+
+
+# filter_new_sce_2.18=subset(filter_new_sce,subset=annotation=="10" | annotation=="12" | annotation=="5",invert=TRUE)
+
+pdf("/scratch/hareluyaboy/Kurt_Atlas/singlet_newflow_RPCA/final/annotated_Atlas.pdf",width = 25,height = 15)
+DimPlot(filter_new_sce,group.by="annotation",label=T)
+dev.off()
+
+saveRDS(filter_new_sce,"/scratch/hareluyaboy/Kurt_Atlas/singlet_newflow_RPCA/final/annotated_Atlas.rds")

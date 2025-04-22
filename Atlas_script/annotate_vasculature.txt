@@ -1,0 +1,142 @@
+options(future.globals.maxSize=200000*1024^2)
+
+sce=readRDS("/scratch/hareluyaboy/Kurt_Atlas/singlet_newflow_RPCA/reclustered_none_immune_using.previous.rpca.harmony.rds")
+
+
+Idents(sce)="SCT_snn_res.0.1"
+
+
+vasculature=subset(sce, idents = c("3"))
+
+
+
+# integrate by rpca
+ifnb.list <- SplitObject(vasculature, split.by = "Sample")
+
+
+integ_features=rownames(ifnb.list[[1]])
+filter_genes <- function(seurat_obj) {
+  seurat_obj <- subset(seurat_obj, features = integ_features)
+  return(seurat_obj)
+}
+
+ifnb.list<- lapply(ifnb.list, filter_genes)
+
+jointed_ifnb=lapply(ifnb.list,FUN=function(x){
+    # a=DefaultAssay(x) <- "RNA"
+    a <- JoinLayers(x,assay="RNA") 
+    })
+
+# jointed_ifnb[[1]]@assays$RNA$count
+
+new_sce <- lapply(jointed_ifnb, FUN = function(x) {
+    a <- CreateSeuratObject(counts = LayerData(x, assay = "RNA", layer = "counts")) 
+    a=AddMetaData(a,metadata = x@meta.data)
+    # x <- NormalizeData(x)
+    # x <- FindVariableFeatures(x, selection.method = "vst", nfeatures = 3000)
+})
+
+
+new_sce <- merge(new_sce[[1]], new_sce[-1], add.cell.ids=names(new_sce), project='tubelet_cell')
+
+
+new_sce <- SCTransform(new_sce,verbose = T,variable.features.n = 3000)
+new_sce <- RunPCA(new_sce, npcs = 30, verbose = T)
+
+new_sce <- IntegrateLayers(
+  object = new_sce,
+  method = RPCAIntegration,
+  normalization.method = "SCT",
+  k.weight = 50,
+  new.reduction="RPCA",
+  verbose = T
+)
+
+new_sce <- IntegrateLayers(
+  object = new_sce,
+  method = HarmonyIntegration,
+  normalization.method = "SCT",
+  # k.weight = 50,
+  new.reduction="harmony",
+  verbose = T
+)
+
+new_sce <- FindNeighbors(new_sce, dims = 1:30, reduction = "RPCA")
+new_sce <- FindClusters(new_sce, resolution = c(0.1, 0.3, 0.5, 0.8, 1, 1.2, 1.5, 1.8, 2), algorithm = 1)
+new_sce <- RunUMAP(new_sce, reduction = "RPCA", dims = 1:30, reduction.name = "umap.RPCA")
+
+
+new_sce <- FindNeighbors(new_sce, dims = 1:30, reduction = "harmony")
+new_sce <- FindClusters(new_sce, resolution = c(0.1, 0.3, 0.5, 0.8, 1), algorithm = 1,
+                        cluster.name=c("Harmony_0.1","Harmony_0.3","Harmony_0.5","Harmony_0.8","Harmony_1"))
+new_sce <- RunUMAP(new_sce, reduction = "harmony", dims = 1:30, reduction.name = "umap.harmony")
+
+Idents(new_sce)="SCT_snn_res.0.1"
+pdf("/scratch/hareluyaboy/Kurt_Atlas/singlet_newflow_RPCA/Vasculature_subcluster/integrated.by.sample/rpca.integrated.by.sample.pdf")
+p=DimPlot(new_sce, reduction = "umap.RPCA",group.by = 'SCT_snn_res.0.1',label=TRUE)
+print(p)
+dev.off()
+
+pdf("/scratch/hareluyaboy/Kurt_Atlas/singlet_newflow_RPCA/Vasculature_subcluster/integrated.by.sample/rpca.integrated.by.sample_Experiment.pdf",width = 20)
+p=DimPlot(new_sce, reduction = "umap.RPCA",split.by = 'Experiment',label=TRUE)
+print(p)
+dev.off()
+
+# DimPlot(new_sce,reduction="umap.RPCA",group.by='Group',label=T)
+
+# unique(new_sce@meta.data$Orthologous.and.cyst.status)
+# FeaturePlot(new_sce,features = c("Col1a1","Col1a2"))
+pdf("/scratch/hareluyaboy/Kurt_Atlas/singlet_newflow_RPCA/Vasculature_subcluster/integrated.by.sample/rpca.integrated.by.sample_Orthologous.and.cyst.status.pdf",width = 20)
+DimPlot(new_sce, reduction = "umap.RPCA",split.by = 'Orthologous.and.cyst.status',label=TRUE)
+dev.off()
+
+
+
+saveRDS(new_sce,"/scratch/hareluyaboy/Kurt_Atlas/singlet_newflow_RPCA/Vasculature_subcluster/integrated.by.sample/integrated.by.sample.rds")
+
+
+
+Vascularure=new_sce
+
+# colnames(Vascularure@meta.data)
+Idents(Vascularure)="umap.re.harmony"
+
+# DimPlot(Vascularure,reduction="umap.RPCA",group.by="active_clusters",label=T)
+# DimPlot(Vascularure,reduction="umap.RPCA",group.by="seurat_clusters",label=T)
+# colnames(Vascularure@meta.data)
+
+
+Vascularure$active_cluster=Vascularure$seurat_clusters
+Vascularure$active_cluster[which(Vascularure$active_cluster==5)]=0
+Vascularure$active_cluster[which(Vascularure$active_cluster==1)]=0
+Vascularure$active_cluster[which(Vascularure$active_cluster==2)]=1
+Vascularure$active_cluster[which(Vascularure$active_cluster==3)]=2
+Vascularure$active_cluster[which(Vascularure$active_cluster==4)]=3
+
+DimPlot(Vascularure,reduction="umap.RPCA",group.by="active_cluster",label=T)
+
+
+
+# manual annotation
+marker <- data.frame(cluster = 0:3,cell = 0:3)
+marker[marker$cluster %in% c(0),2] <- 'Peritubular capillary'
+marker[marker$cluster %in% c(1),2] <- 'Glomerular capillary'
+marker[marker$cluster %in% c(2),2] <- 'Ascending vasa recta'
+marker[marker$cluster %in% c(3),2] <- 'Artery/arteriole'
+
+
+unique(Vascularure$`SCT_snn_res.0.3`)
+
+Vascularure@meta.data$annotation=sapply(Vascularure@meta.data$active_cluster,function(x){marker[which(marker$cluster==x),2]})
+
+DimPlot(Vascularure,group.by="annotation",reduction="umap.RPCA",label=T)
+
+p1=DimPlot(Vascularure,reduction="umap.RPCA",group.by="annotation",label=T)
+p2=DimPlot(Vascularure,reduction="umap.RPCA",group.by="active_cluster",label=T)
+
+pdf("/ourdisk/hpc/zimmlab/hareluyaboy/dont_archive/Kurt_Atlas/each_main_cell_figure/Vasculature.pdf",width = 25,height = 10)
+p1 | p2
+dev.off()
+
+
+saveRDS(Vascularure,"/scratch/hareluyaboy/Kurt_Atlas/singlet_newflow_RPCA/final/annotated_final_vasculature_clusters.rds")
